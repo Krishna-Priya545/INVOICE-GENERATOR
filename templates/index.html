@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Invoice</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  {% set saved_logo_url = url_for('static', filename=branding.logo_path.replace('static/', '', 1)) if branding and branding.logo_path else '' %}
+  {% set saved_sig_url = url_for('static', filename=branding.signature_path.replace('static/', '', 1)) if branding and branding.signature_path else '' %}
+  {% set display_company = company_name or 'Smart Invoice' %}
+
+  <div class="page-wrapper">
+    <header class="top-header">
+      <div>
+        <h1>Invoice Dashboard</h1>
+        <p class="subtitle">Create professional invoices and keep track of payments.</p>
+      </div>
+      <a href="#invoice-form-card" class="btn-primary">+ Create invoice</a>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Total invoices</span>
+          <span class="kpi-icon blue-bg">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="4" y="3" width="16" height="18" rx="2"></rect>
+              <line x1="8" y1="8" x2="16" y2="8"></line>
+              <line x1="8" y1="12" x2="16" y2="12"></line>
+              <line x1="8" y1="16" x2="12" y2="16"></line>
+            </svg>
+          </span>
+        </div>
+        <div class="kpi-value">{{ stats.total_count or 0 }}</div>
+        <div class="kpi-sub">Invoices created</div>
+        <div class="kpi-bar blue-bar"></div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Total invoiced</span>
+          <span class="kpi-icon purple-bg">₹</span>
+        </div>
+        <div class="kpi-value">₹{{ "{:,.2f}".format(stats.total_billed or 0) }}</div>
+        <div class="kpi-sub">Total invoice value</div>
+        <div class="kpi-bar purple-bar"></div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Amount received</span>
+          <span class="kpi-icon green-bg">✓</span>
+        </div>
+        <div class="kpi-value">₹{{ "{:,.2f}".format(stats.total_collected or 0) }}</div>
+        <div class="kpi-sub">Payments recorded</div>
+        <div class="kpi-bar green-bar"></div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Outstanding dues</span>
+          <span class="kpi-icon amber-bg">◷</span>
+        </div>
+        <div class="kpi-value">₹{{ "{:,.2f}".format(stats.total_pending or 0) }}</div>
+        <div class="kpi-sub">Balance awaiting payment</div>
+        <div class="kpi-bar amber-bar"></div>
+      </div>
+    </section>
+
+    <section class="main-card" id="invoice-form-card">
+      <div class="card-header">
+        <span class="eyebrow">NEW DOCUMENT</span>
+        <h2>Create an invoice</h2>
+        <p class="subtitle">Add your company branding, customer details, and invoice items.</p>
+      </div>
+
+      <form action="{{ url_for('create_invoice') }}" method="POST" enctype="multipart/form-data" id="invoiceForm">
+        <!-- 01 Company branding -->
+        <div class="form-section">
+          <div class="section-heading">
+            <span class="step-badge">01</span>
+            <h3>Company branding</h3>
+          </div>
+
+          <div class="branding-grid-2">
+            <div class="upload-box">
+              <div class="upload-icon blue-bg">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+                  <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                  <polyline points="21 15 16 10 5 21"></polyline>
+                </svg>
+              </div>
+              <div class="upload-title">Company logo <span class="auto-tag">Auto-saved</span></div>
+              <div class="upload-desc">Displayed at the top of your PDF</div>
+              <img
+                id="logoPreview"
+                src="{{ saved_logo_url }}"
+                alt="Saved company logo"
+                class="brand-preview {{ '' if saved_logo_url else 'hidden' }}"
+              />
+              <input type="file" name="company_logo" id="logoInput" accept=".png,.jpg,.jpeg,.webp" />
+              <div class="upload-link" id="logoStatusText">
+                {{ 'Using saved logo (choose file to replace)' if saved_logo_url else 'Choose logo image' }}
+              </div>
+            </div>
+
+            <div class="upload-box">
+              <div class="upload-icon amber-bg">✍</div>
+              <div class="upload-title">Authorized signature <span class="auto-tag">Auto-saved</span></div>
+              <div class="upload-desc">Your uploaded signature appears at the bottom</div>
+              <img
+                id="sigPreview"
+                src="{{ saved_sig_url }}"
+                alt="Saved signature"
+                class="brand-preview {{ '' if saved_sig_url else 'hidden' }}"
+              />
+              <input type="file" name="authorized_signature" id="sigInput" accept=".png,.jpg,.jpeg,.webp" />
+              <div class="upload-link" id="sigStatusText">
+                {{ 'Using saved signature (choose file to replace)' if saved_sig_url else 'Choose signature image' }}
+              </div>
+            </div>
+          </div>
+          <p class="helper-note">Accepted formats: PNG, JPG, JPEG, WEBP. Maximum upload size: 8 MB total.</p>
+        </div>
+
+        <!-- 02 Customer and invoice details -->
+        <div class="form-section">
+          <div class="section-heading">
+            <span class="step-badge">02</span>
+            <h3>Customer and invoice details</h3>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label>Customer name <span class="req">*</span></label>
+              <input type="text" name="customer_name" id="custNameInput" placeholder="Customer or company name" required />
+            </div>
+
+            <div class="field-group">
+              <label>Customer ID</label>
+              <input type="text" name="customer_id" placeholder="Optional customer ID" />
+            </div>
+
+            <div class="field-group">
+              <label>Phone number</label>
+              <input type="text" name="phone_number" placeholder="For PDF password protection" />
+            </div>
+
+            <div class="field-group">
+              <label>Email address</label>
+              <input type="email" name="email_address" placeholder="customer@example.com" />
+            </div>
+
+            <div class="field-group">
+              <label>Invoice number</label>
+              <input type="text" name="invoice_number" id="invNumInput" placeholder="Auto-generated if blank" />
+            </div>
+
+            <div class="field-group">
+              <label>Billing date</label>
+              <input type="date" name="billing_date" id="billingDateInput" value="{{ today_str }}" />
+            </div>
+          </div>
+
+          <div class="field-group full-width">
+            <label>Billing address</label>
+            <textarea name="billing_address" rows="3" placeholder="Customer billing address"></textarea>
+          </div>
+        </div>
+
+        <!-- 03 Invoice items -->
+        <div class="form-section">
+          <div class="section-heading">
+            <span class="step-badge">03</span>
+            <h3>Invoice items</h3>
+          </div>
+
+          <div class="items-header-row-v2">
+            <span>TYPE</span>
+            <span>DESCRIPTION</span>
+            <span>QTY</span>
+            <span>UNIT PRICE (₹)</span>
+            <span></span>
+          </div>
+
+          <div id="itemsContainer">
+            <div class="item-row-v2">
+              <div class="type-col">
+                <select name="item_type[]" class="item-type-select">
+                  <option value="Product" selected>Product</option>
+                  <option value="Service">Service</option>
+                  <option value="EdTech">EdTech</option>
+                  <option value="Others">Others</option>
+                </select>
+                <input
+                  type="text"
+                  name="item_custom_type[]"
+                  class="item-custom-type hidden"
+                  placeholder="Enter other type *"
+                />
+              </div>
+              <input type="text" name="item_description[]" class="item-desc" placeholder="Product or service" required />
+              <input type="number" name="item_qty[]" class="item-qty" value="1" min="0.01" step="any" required />
+              <input type="number" name="item_price[]" class="item-price" placeholder="0.00" min="0" step="0.01" required />
+              <button type="button" class="btn-remove-item" title="Remove item">✕</button>
+            </div>
+          </div>
+
+          <div class="items-footer-bar">
+            <button type="button" id="addItemBtn" class="btn-outline">+ Add another item</button>
+            <span class="live-sub-pill">Subtotal: <strong id="liveSubtotal">₹0.00</strong></span>
+          </div>
+        </div>
+
+        <!-- 04 GST tag and payment -->
+        <div class="form-section">
+          <div class="section-heading">
+            <span class="step-badge">04</span>
+            <h3>GST tag and payment</h3>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label>GST tag</label>
+              <select name="gst_status" id="gstStatus">
+                <option value="No GST" selected>No GST</option>
+                <option value="GST Exclusive">GST Exclusive</option>
+                <option value="GST Inclusive">GST Inclusive</option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label>Due date</label>
+              <input type="date" name="due_date" id="dueDateInput" />
+            </div>
+
+            <div class="field-group">
+              <label>Total amount (₹)</label>
+              <input type="text" id="totalAmountDisplay" value="₹0.00" readonly class="readonly-calc" />
+            </div>
+
+            <div class="field-group">
+              <label>Paid amount (₹)</label>
+              <input type="number" name="amount_paid" id="amountPaid" placeholder="0.00" min="0" step="0.01" />
+            </div>
+
+            <div class="field-group full-width-col">
+              <label>Balance amount (₹) <span class="auto-tag">Automatic</span></label>
+              <input type="text" id="balanceAmountDisplay" value="₹0.00" readonly class="readonly-balance" />
+            </div>
+          </div>
+
+          <div class="field-group full-width">
+            <label>Remarks</label>
+            <textarea name="remarks" rows="3" placeholder="Optional notes for the customer"></textarea>
+          </div>
+        </div>
+
+        <!-- 05 Invoice template & live preview during creation -->
+        <div class="form-section no-border">
+          <div class="section-heading">
+            <span class="step-badge">05</span>
+            <h3>Invoice template &amp; live preview</h3>
+          </div>
+
+          <div class="template-split-layout">
+            <div class="template-controls-col">
+              <div class="control-block">
+                <label class="block-label">Invoice Template</label>
+                <input type="hidden" name="template_key" id="templateKeyInput" value="standard" />
+                <div class="tpl-cards-grid">
+                  {% for key, tpl in templates.items() %}
+                  <button
+                    type="button"
+                    class="tpl-mini-card {{ 'selected' if key == 'standard' else '' }}"
+                    data-tpl-key="{{ key }}"
+                    data-tpl-name="{{ tpl.name }}"
+                    data-bg="{{ tpl.bg }}"
+                    data-label="{{ tpl.label }}"
+                    data-font="{{ tpl.font }}"
+                  >
+                    <div class="tpl-wireframe tpl-{{ key }}">
+                      <span class="wf-dot"></span>
+                      <span class="wf-tag">INV</span>
+                      <span class="wf-lines"></span>
+                      <span class="wf-grid"></span>
+                    </div>
+                    <span class="tpl-title-caps">{{ tpl.name|upper }}</span>
+                  </button>
+                  {% endfor %}
+                </div>
+              </div>
+
+              <div class="control-block">
+                <label class="block-label">Invoice Colors</label>
+                <div class="color-select-rows">
+                  <div class="color-select-row">
+                    <span>Background</span>
+                    <div class="color-picker-combo">
+                      <input type="color" name="bg_color" id="bgColorInput" value="{{ default_template.bg if default_template else '#eff6ff' }}" />
+                      <select id="bgColorPreset">
+                        <option value="#eff6ff" selected>Ice Blue</option>
+                        <option value="#ffffff">White</option>
+                        <option value="#f1f5f9">Soft Slate</option>
+                        <option value="#fef3c7">Warm Cream</option>
+                        <option value="#ecfdf5">Mint Tint</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="color-select-row">
+                    <span>Label</span>
+                    <div class="color-picker-combo">
+                      <input type="color" name="label_color" id="labelColorInput" value="{{ default_template.label if default_template else '#1d4ed8' }}" />
+                      <select id="labelColorPreset">
+                        <option value="#1d4ed8" selected>Royal Blue</option>
+                        <option value="#475569">Slate Gray</option>
+                        <option value="#92400e">Amber Brown</option>
+                        <option value="#047857">Forest Green</option>
+                        <option value="#0f172a">Deep Ink</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="color-select-row">
+                    <span>Font</span>
+                    <div class="color-picker-combo">
+                      <input type="color" name="font_color" id="fontColorInput" value="{{ default_template.font if default_template else '#0f172a' }}" />
+                      <select id="fontColorPreset">
+                        <option value="#0f172a" selected>Deep Ink</option>
+                        <option value="#1e293b">Charcoal</option>
+                        <option value="#1c1917">Espresso</option>
+                        <option value="#064e3b">Dark Pine</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="live-preview-pane" id="livePreviewPane">
+              <div class="preview-top-meta">
+                <span class="preview-eyebrow" id="previewTemplateEyebrow">TEMPLATE</span>
+                <div class="preview-tpl-heading" id="previewTemplateName">Standard</div>
+              </div>
+
+              <div class="preview-sheet tpl-view-standard" id="previewSheet">
+                <div class="preview-sheet-header">
+                  <div class="preview-org-side">
+                    <img
+                      id="previewLogoImg"
+                      src="{{ saved_logo_url }}"
+                      alt="Logo"
+                      class="preview-logo {{ '' if saved_logo_url else 'hidden' }}"
+                    />
+                    <span class="preview-org-name" id="previewCompanyName">{{ display_company }}</span>
+                  </div>
+                  <div class="preview-inv-side">
+                    <div class="preview-inv-title">INVOICE</div>
+                    <div class="preview-inv-num" id="previewInvNumber">#INV-AUTO</div>
+                  </div>
+                </div>
+
+                <div class="preview-dates-grid">
+                  <div class="preview-date-line">
+                    <span class="preview-lbl">Invoice Date</span>
+                    <span>:</span>
+                    <strong id="previewBillDate">{{ today_str }}</strong>
+                  </div>
+                  <div class="preview-date-line">
+                    <span class="preview-lbl">Due Date</span>
+                    <span>:</span>
+                    <strong id="previewDueDate">—</strong>
+                  </div>
+                </div>
+
+                <div class="preview-customer-line">
+                  <span class="preview-lbl">Bill To :</span>
+                  <strong id="previewCustomerName">Customer Name</strong>
+                </div>
+
+                <table class="preview-items-table">
+                  <thead>
+                    <tr id="previewTheadRow">
+                      <th>Item &amp; Description</th>
+                      <th>Qty</th>
+                      <th>Rate</th>
+                      <th>Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody id="previewItemsBody">
+                    <tr>
+                      <td>Product or service</td>
+                      <td>1</td>
+                      <td>₹0.00</td>
+                      <td>₹0.00</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <div class="preview-totals-box">
+                  <div><span class="preview-lbl">Total Amount:</span> <strong id="previewTotalVal">₹0.00</strong></div>
+                  <div><span class="preview-lbl">Balance Due:</span> <strong id="previewBalanceVal">₹0.00</strong></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-submit-bar">
+          <span class="helper-note">PDFs are password-protected using the customer's phone number digits, if provided.</span>
+          <div class="submit-actions">
+            <label class="checkbox-inline">
+              <input type="checkbox" name="send_email" value="on" />
+              Email PDF to customer
+            </label>
+            <button type="submit" class="btn-primary">Create invoice &amp; download PDF</button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <section class="main-card">
+      <div class="records-header">
+        <div>
+          <span class="eyebrow">INVOICE RECORDS</span>
+          <h2>Recent invoices</h2>
+          <p class="subtitle">Your saved invoice history.</p>
+        </div>
+        <span class="pill-badge">{{ invoices|length }} invoices</span>
+      </div>
+
+      {% if invoices %}
+      <div class="table-responsive">
+        <table class="records-table">
+          <thead>
+            <tr>
+              <th>Invoice #</th>
+              <th>Customer</th>
+              <th>Billing Date</th>
+              <th>Due Date</th>
+              <th>Total</th>
+              <th>Paid</th>
+              <th>Balance</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for inv in invoices %}
+            <tr>
+              <td><strong>{{ inv.invoice_number }}</strong></td>
+              <td>
+                <div>{{ inv.customer_name }}</div>
+                <small class="muted-text">{{ inv.email_address or inv.phone_number or '' }}</small>
+              </td>
+              <td>{{ inv.billing_date }}</td>
+              <td>{{ inv.due_date or '—' }}</td>
+              <td>₹{{ "{:,.2f}".format(inv.grand_total or 0) }}</td>
+              <td class="text-green">₹{{ "{:,.2f}".format(inv.amount_paid or 0) }}</td>
+              <td class="{{ 'text-amber' if (inv.balance_due or 0) > 0 else 'text-muted' }}">
+                ₹{{ "{:,.2f}".format(inv.balance_due or 0) }}
+              </td>
+              <td class="action-cell">
+                <a href="{{ url_for('download_invoice', invoice_id=inv.id) }}" class="btn-sm">Download PDF</a>
+                {% if inv.email_address %}
+                <button type="button" class="btn-sm btn-email" data-id="{{ inv.id }}">Send Mail</button>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state">
+        <div class="empty-icon blue-bg">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="4" y="3" width="16" height="18" rx="2"></rect>
+            <line x1="8" y1="8" x2="16" y2="8"></line>
+            <line x1="8" y1="12" x2="16" y2="12"></line>
+            <line x1="8" y1="16" x2="12" y2="16"></line>
+          </svg>
+        </div>
+        <h4>No invoices yet</h4>
+        <p>Your created invoices will appear here.</p>
+      </div>
+      {% endif %}
+    </section>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+</body>
+</html>

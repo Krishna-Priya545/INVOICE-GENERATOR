@@ -1,0 +1,13 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+.env
+invoices.db
+invoices.db-journal
+generated_invoices/
+branding/
+static/uploads/branding/*
+!static/uploads/branding/.gitkeep
+uploads/*
+!uploads/.gitkeep
