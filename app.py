@@ -1,3 +1,5 @@
+import base64
+import requests
 import os
 import re
 import smtplib
@@ -459,6 +461,80 @@ def send_invoice_email(invoice_row, pdf_path):
     if not recipient:
         return False, "No customer email address on this invoice."
 
+    digits = re.sub(r"\D", "", invoice_row["phone_number"] or "")
+    pwd_hint = (
+        "Your PDF is password-protected using the digits of your registered phone number."
+        if digits
+        else "Your PDF has no password protection."
+    )
+
+    subject = (
+        f"Invoice {invoice_row['invoice_number']} from "
+        f"{os.environ.get('COMPANY_NAME', 'Smart Invoice')}"
+    )
+    body_text = (
+        f"Hello {invoice_row['customer_name']},\n\n"
+        f"Please find attached invoice {invoice_row['invoice_number']} "
+        f"for ₹{invoice_row['grand_total']:,.2f} (Balance Due: ₹{invoice_row['balance_due']:,.2f}).\n"
+        f"{pwd_hint}\n\n"
+        "Thank you!"
+    )
+    body_html = body_text.replace("\n", "<br>")
+
+    brevo_api_key = os.environ.get("BREVO_API_KEY", "").strip()
+    brevo_sender = (
+        os.environ.get("BREVO_SENDER_EMAIL")
+        or os.environ.get("MAIL_DEFAULT_SENDER")
+        or os.environ.get("MAIL_USERNAME")
+        or ""
+    ).strip()
+
+    if brevo_api_key:
+        if not brevo_sender:
+            return (
+                False,
+                "Brevo is configured, but BREVO_SENDER_EMAIL (or MAIL_USERNAME) is missing.",
+            )
+
+        payload = {
+            "sender": {
+                "name": os.environ.get("COMPANY_NAME", "Smart Invoice").strip(),
+                "email": brevo_sender,
+            },
+            "to": [{"email": recipient, "name": invoice_row["customer_name"] or recipient}],
+            "subject": subject,
+            "htmlContent": body_html,
+            "textContent": body_text,
+        }
+
+        pdf_file_path = Path(pdf_path)
+        if pdf_file_path.exists():
+            with open(pdf_file_path, "rb") as f_pdf:
+                encoded_pdf = base64.b64encode(f_pdf.read()).decode("utf-8")
+            payload["attachment"] = [
+                {
+                    "content": encoded_pdf,
+                    "name": invoice_row["pdf_filename"],
+                }
+            ]
+
+        try:
+            response = requests.post(
+                "https://api.brevo.com/v3/smtp/email",
+                headers={
+                    "accept": "application/json",
+                    "content-type": "application/json",
+                    "api-key": brevo_api_key,
+                },
+                json=payload,
+                timeout=20,
+            )
+            if response.status_code in (200, 201, 202):
+                return True, f"Invoice emailed to {recipient}."
+            return False, f"Email error: Brevo API ({response.status_code}) {response.text}"
+        except Exception as exc:
+            return False, f"Email error: {exc}"
+
     smtp_host = (
         os.environ.get("MAIL_SERVER")
         or os.environ.get("SMTP_HOST")
@@ -486,26 +562,16 @@ def send_invoice_email(invoice_row, pdf_path):
     ).strip()
 
     if not smtp_user or not smtp_pass:
-        return False, "Gmail SMTP is not configured. Set MAIL_USERNAME and MAIL_APP_PASSWORD (or SMTP_USER and SMTP_PASS) environment variables."
-
-    digits = re.sub(r"\D", "", invoice_row["phone_number"] or "")
-    pwd_hint = (
-        "Your PDF is password-protected using the digits of your registered phone number."
-        if digits
-        else "Your PDF has no password protection."
-    )
+        return (
+            False,
+            "Email is not configured. Set BREVO_API_KEY (recommended on Render) or MAIL_USERNAME and MAIL_APP_PASSWORD.",
+        )
 
     msg = EmailMessage()
-    msg["Subject"] = f"Invoice {invoice_row['invoice_number']} from {os.environ.get('COMPANY_NAME', 'Smart Invoice')}"
+    msg["Subject"] = subject
     msg["From"] = sender
     msg["To"] = recipient
-    msg.set_content(
-        f"Hello {invoice_row['customer_name']},\n\n"
-        f"Please find attached invoice {invoice_row['invoice_number']} "
-        f"for ₹{invoice_row['grand_total']:,.2f} (Balance Due: ₹{invoice_row['balance_due']:,.2f}).\n"
-        f"{pwd_hint}\n\n"
-        "Thank you!"
-    )
+    msg.set_content(body_text)
 
     with open(pdf_path, "rb") as f_pdf:
         msg.add_attachment(
