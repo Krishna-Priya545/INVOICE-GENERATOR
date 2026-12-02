@@ -560,12 +560,19 @@ textarea:focus {
 .tpl-continental {
   border-left: 3px solid #92400e;
   border-radius: 4px;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 .tpl-continental .wf-tag {
-  float: none;
-  display: block;
-  text-align: center;
-  margin-top: 2px;
+  float: right;
+  display: inline-block;
+  text-align: right;
+  margin-top: 0;
+}
+.tpl-continental .wf-lines,
+.tpl-continental .wf-grid {
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .tpl-compact {
