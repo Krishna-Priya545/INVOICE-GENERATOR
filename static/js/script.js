@@ -28,6 +28,18 @@ document.addEventListener("DOMContentLoaded", () => {
   const previewLogoImg = document.getElementById("previewLogoImg");
 
   const custNameInput = document.getElementById("custNameInput");
+  const custIdInput = invoiceForm
+    ? invoiceForm.querySelector('input[name="customer_id"]')
+    : null;
+  const phoneInput = invoiceForm
+    ? invoiceForm.querySelector('input[name="phone_number"]')
+    : null;
+  const emailInput = invoiceForm
+    ? invoiceForm.querySelector('input[name="email_address"]')
+    : null;
+  const sendEmailBox = invoiceForm
+    ? invoiceForm.querySelector('input[name="send_email"]')
+    : null;
   const invNumInput = document.getElementById("invNumInput");
   const billingDateInput = document.getElementById("billingDateInput");
   const dueDateInput = document.getElementById("dueDateInput");
@@ -43,12 +55,103 @@ document.addEventListener("DOMContentLoaded", () => {
   const previewTotalVal = document.getElementById("previewTotalVal");
   const previewBalanceVal = document.getElementById("previewBalanceVal");
 
+  const invoiceSearchInput = document.getElementById("invoiceCustomerSearch");
+  const clearInvoiceSearchBtn = document.getElementById("clearInvoiceSearchBtn");
+  const noSearchMatchesMsg = document.getElementById("noSearchMatchesMsg");
+
   const TEMPLATE_CLASSES = [
     "tpl-view-standard",
     "tpl-view-spreadsheet",
     "tpl-view-continental",
     "tpl-view-compact",
   ];
+
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  let emailStatus = document.getElementById("liveEmailStatus");
+  if (!emailStatus && emailInput && emailInput.parentElement) {
+    emailStatus = document.createElement("small");
+    emailStatus.id = "liveEmailStatus";
+    emailStatus.style.display = "block";
+    emailStatus.style.marginTop = "4px";
+    emailStatus.style.fontSize = "12px";
+    emailInput.parentElement.appendChild(emailStatus);
+  }
+
+  function updateEmailLiveState() {
+    if (!emailInput || !emailStatus) return;
+    const val = emailInput.value.trim();
+    if (!val) {
+      emailStatus.textContent = "Email address is required.";
+      emailStatus.style.color = "#b91c1c";
+      emailInput.setCustomValidity("Please enter a customer email address.");
+      return;
+    }
+    if (!emailRegex.test(val)) {
+      emailStatus.textContent = "Enter a valid email address (example: name@domain.com).";
+      emailStatus.style.color = "#b91c1c";
+      emailInput.setCustomValidity("Please enter a valid email address.");
+    } else {
+      emailStatus.textContent = "Valid email format.";
+      emailStatus.style.color = "#15803d";
+      emailInput.setCustomValidity("");
+    }
+  }
+
+  function attachLiveInputFilters() {
+    if (custNameInput) {
+      custNameInput.addEventListener("input", () => {
+        const cleaned = custNameInput.value.replace(/[^A-Za-z ]+/g, "");
+        if (custNameInput.value !== cleaned) {
+          custNameInput.value = cleaned;
+        }
+      });
+    }
+
+    if (custIdInput) {
+      custIdInput.addEventListener("input", () => {
+        const cleaned = custIdInput.value.replace(/\D+/g, "");
+        if (custIdInput.value !== cleaned) {
+          custIdInput.value = cleaned;
+        }
+      });
+    }
+
+    if (phoneInput) {
+      phoneInput.addEventListener("input", () => {
+        const cleaned = phoneInput.value.replace(/\D+/g, "").slice(0, 10);
+        if (phoneInput.value !== cleaned) {
+          phoneInput.value = cleaned;
+        }
+      });
+    }
+
+    if (invNumInput) {
+      invNumInput.addEventListener("input", () => {
+        const cleaned = invNumInput.value.replace(/\D+/g, "");
+        if (invNumInput.value !== cleaned) {
+          invNumInput.value = cleaned;
+        }
+      });
+    }
+
+    if (emailInput) {
+      emailInput.addEventListener("input", updateEmailLiveState);
+    }
+
+    if (sendEmailBox) {
+      sendEmailBox.addEventListener("change", updateEmailLiveState);
+    }
+
+    if (billingDateInput && dueDateInput) {
+      if (billingDateInput.value) {
+        dueDateInput.min = billingDateInput.value;
+      }
+      billingDateInput.addEventListener("change", () => {
+        dueDateInput.min = billingDateInput.value || "";
+      });
+    }
+  }
 
   function formatINR(num) {
     const safe = Number.isFinite(num) ? num : 0;
@@ -311,6 +414,38 @@ document.addEventListener("DOMContentLoaded", () => {
     invoiceForm.addEventListener("change", syncPreviewColorsAndItems);
 
     invoiceForm.addEventListener("submit", (e) => {
+      updateEmailLiveState();
+
+      const errors = [];
+      const nameVal = (custNameInput?.value || "").trim();
+      const custIdVal = (custIdInput?.value || "").trim();
+      const phoneVal = (phoneInput?.value || "").trim();
+      const emailVal = (emailInput?.value || "").trim();
+      const invNumVal = (invNumInput?.value || "").trim();
+      const billVal = billingDateInput?.value || "";
+      const dueVal = dueDateInput?.value || "";
+
+      if (!nameVal || !/^[A-Za-z ]+$/.test(nameVal)) {
+        errors.push("Customer name is required and must contain only alphabets and spaces.");
+      }
+      if (custIdVal && !/^\d+$/.test(custIdVal)) {
+        errors.push("Customer ID must contain integers only.");
+      }
+      if (!phoneVal || !/^\d{10}$/.test(phoneVal)) {
+        errors.push("Phone number is required and must be exactly 10 digits.");
+      }
+      if (!emailVal) {
+        errors.push("Customer email address is required.");
+      } else if (!emailRegex.test(emailVal)) {
+        errors.push("Please enter a valid email address.");
+      }
+      if (invNumVal && !/^\d+$/.test(invNumVal)) {
+        errors.push("Invoice number must contain integers only.");
+      }
+      if (billVal && dueVal && dueVal < billVal) {
+        errors.push("Due date must be on or after the billing date.");
+      }
+
       const rows = itemsContainer ? itemsContainer.querySelectorAll(".item-row-v2") : [];
       for (const row of rows) {
         const typeSel = row.querySelector(".item-type-select");
@@ -319,16 +454,102 @@ document.addEventListener("DOMContentLoaded", () => {
           customInp.classList.remove("hidden");
           customInp.required = true;
           if (!customInp.value.trim()) {
-            e.preventDefault();
+            errors.push("Please enter a custom value for 'Others' in the invoice item type.");
             customInp.focus();
-            alert("Please enter a custom value for 'Others' in the invoice item type.");
-            return;
+            break;
           }
         }
       }
+
+      if (errors.length > 0) {
+        e.preventDefault();
+        alert(errors.join("\n"));
+        return;
+      }
+
       syncPreviewColorsAndItems();
     });
   }
+
+  function filterInvoicesByCustomer() {
+    if (!invoiceSearchInput) return;
+    const query = invoiceSearchInput.value.trim().toLowerCase();
+    const rows = document.querySelectorAll(".records-table tbody tr");
+    let visibleCount = 0;
+
+    rows.forEach((row) => {
+      const customerCell = row.querySelector("td:nth-child(2)");
+      const customerName = (customerCell ? customerCell.textContent : "")
+        .trim()
+        .toLowerCase();
+      const matches = !query || customerName.includes(query);
+      row.classList.toggle("hidden", !matches);
+      if (matches) visibleCount += 1;
+    });
+
+    if (noSearchMatchesMsg) {
+      noSearchMatchesMsg.classList.toggle("hidden", visibleCount > 0);
+    }
+  }
+
+  if (invoiceSearchInput) {
+    invoiceSearchInput.addEventListener("input", filterInvoicesByCustomer);
+  }
+
+  if (clearInvoiceSearchBtn && invoiceSearchInput) {
+    clearInvoiceSearchBtn.addEventListener("click", () => {
+      invoiceSearchInput.value = "";
+      filterInvoicesByCustomer();
+      invoiceSearchInput.focus();
+    });
+  }
+
+  function updateDashboardKpis(stats) {
+    if (!stats) return;
+    const kpiValues = document.querySelectorAll(".kpi-grid .kpi-value");
+    if (kpiValues.length >= 4) {
+      kpiValues[0].textContent = String(stats.total_count ?? 0);
+      kpiValues[1].textContent = formatINR(Number(stats.total_billed) || 0);
+      kpiValues[2].textContent = formatINR(Number(stats.total_collected) || 0);
+      kpiValues[3].textContent = formatINR(Number(stats.total_pending) || 0);
+    }
+    const countBadge = document.getElementById("invoiceCountBadge");
+    if (countBadge) {
+      const cnt = Number(stats.total_count) || 0;
+      countBadge.textContent = `${cnt} ${cnt === 1 ? "invoice" : "invoices"}`;
+    }
+  }
+
+  document.querySelectorAll(".btn-delete-invoice").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.id;
+      const invNum = btn.dataset.invoiceNumber || "this invoice";
+      const confirmed = confirm(`Remove invoice ${invNum}? This action cannot be undone.`);
+      if (!confirmed) return;
+
+      const origText = btn.textContent;
+      btn.textContent = "Removing...";
+      btn.disabled = true;
+
+      try {
+        const res = await fetch(`/delete-invoice/${id}`, { method: "POST" });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          alert(data.message || "Failed to remove invoice.");
+          return;
+        }
+        const row = btn.closest("tr");
+        if (row) row.remove();
+        updateDashboardKpis(data.stats);
+        filterInvoicesByCustomer();
+      } catch (err) {
+        alert("Failed to remove invoice.");
+      } finally {
+        btn.textContent = origText;
+        btn.disabled = false;
+      }
+    });
+  });
 
   document.querySelectorAll(".btn-email").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -350,6 +571,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  attachLiveInputFilters();
   document.querySelectorAll(".item-type-select").forEach(syncCustomTypeField);
   syncPreviewColorsAndItems();
 });

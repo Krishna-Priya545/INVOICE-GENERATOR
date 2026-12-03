@@ -23,55 +23,6 @@
       <a href="#invoice-form-card" class="btn-primary">+ Create invoice</a>
     </header>
 
-    <section class="kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-top">
-          <span class="kpi-label">Total invoices</span>
-          <span class="kpi-icon blue-bg">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="4" y="3" width="16" height="18" rx="2"></rect>
-              <line x1="8" y1="8" x2="16" y2="8"></line>
-              <line x1="8" y1="12" x2="16" y2="12"></line>
-              <line x1="8" y1="16" x2="12" y2="16"></line>
-            </svg>
-          </span>
-        </div>
-        <div class="kpi-value">{{ stats.total_count or 0 }}</div>
-        <div class="kpi-sub">Invoices created</div>
-        <div class="kpi-bar blue-bar"></div>
-      </div>
-
-      <div class="kpi-card">
-        <div class="kpi-top">
-          <span class="kpi-label">Total invoiced</span>
-          <span class="kpi-icon purple-bg">₹</span>
-        </div>
-        <div class="kpi-value">₹{{ "{:,.2f}".format(stats.total_billed or 0) }}</div>
-        <div class="kpi-sub">Total invoice value</div>
-        <div class="kpi-bar purple-bar"></div>
-      </div>
-
-      <div class="kpi-card">
-        <div class="kpi-top">
-          <span class="kpi-label">Amount received</span>
-          <span class="kpi-icon green-bg">✓</span>
-        </div>
-        <div class="kpi-value">₹{{ "{:,.2f}".format(stats.total_collected or 0) }}</div>
-        <div class="kpi-sub">Payments recorded</div>
-        <div class="kpi-bar green-bar"></div>
-      </div>
-
-      <div class="kpi-card">
-        <div class="kpi-top">
-          <span class="kpi-label">Outstanding dues</span>
-          <span class="kpi-icon amber-bg">◷</span>
-        </div>
-        <div class="kpi-value">₹{{ "{:,.2f}".format(stats.total_pending or 0) }}</div>
-        <div class="kpi-sub">Balance awaiting payment</div>
-        <div class="kpi-bar amber-bar"></div>
-      </div>
-    </section>
-
     <section class="main-card" id="invoice-form-card">
       <div class="card-header">
         <span class="eyebrow">NEW DOCUMENT</span>
@@ -139,27 +90,64 @@
           <div class="form-grid-2">
             <div class="field-group">
               <label>Customer name <span class="req">*</span></label>
-              <input type="text" name="customer_name" id="custNameInput" placeholder="Customer or company name" required />
+              <input
+                type="text"
+                name="customer_name"
+                id="custNameInput"
+                placeholder="Customer or company name"
+                pattern="[A-Za-z ]+"
+                title="Customer name must contain only alphabets and spaces"
+                required
+              />
             </div>
 
             <div class="field-group">
               <label>Customer ID</label>
-              <input type="text" name="customer_id" placeholder="Optional customer ID" />
+              <input
+                type="text"
+                name="customer_id"
+                inputmode="numeric"
+                pattern="\d+"
+                title="Customer ID must contain integers only"
+                placeholder="Optional customer ID"
+              />
             </div>
 
             <div class="field-group">
-              <label>Phone number</label>
-              <input type="text" name="phone_number" placeholder="For PDF password protection" />
+              <label>Phone number <span class="req">*</span></label>
+              <input
+                type="tel"
+                name="phone_number"
+                inputmode="numeric"
+                pattern="\d{10}"
+                maxlength="10"
+                title="Enter a 10-digit phone number"
+                placeholder="For PDF password protection"
+                required
+              />
             </div>
 
             <div class="field-group">
-              <label>Email address</label>
-              <input type="email" name="email_address" placeholder="customer@example.com" />
+              <label>Email address <span class="req">*</span></label>
+              <input
+                type="email"
+                name="email_address"
+                placeholder="customer@example.com"
+                required
+              />
             </div>
 
             <div class="field-group">
               <label>Invoice number</label>
-              <input type="text" name="invoice_number" id="invNumInput" placeholder="Auto-generated if blank" />
+              <input
+                type="text"
+                name="invoice_number"
+                id="invNumInput"
+                inputmode="numeric"
+                pattern="\d+"
+                title="Invoice number must contain integers only"
+                placeholder="Auto-generated if blank"
+              />
             </div>
 
             <div class="field-group">
@@ -420,7 +408,7 @@
               <input type="checkbox" name="send_email" value="on" />
               Email PDF to customer
             </label>
-            <button type="submit" class="btn-primary">Create invoice &amp; download PDF</button>
+            <button type="submit" class="btn-primary">Create PDF</button>
           </div>
         </div>
       </form>
@@ -433,10 +421,25 @@
           <h2>Recent invoices</h2>
           <p class="subtitle">Your saved invoice history.</p>
         </div>
-        <span class="pill-badge">{{ invoices|length }} invoices</span>
+        <span class="pill-badge" id="invoiceCountBadge">{{ invoices|length }} invoices</span>
       </div>
 
       {% if invoices %}
+      <div class="invoice-search-bar" style="display: flex; gap: 8px; align-items: center; margin-bottom: 14px;">
+        <input
+          type="text"
+          id="invoiceCustomerSearch"
+          placeholder="Search by customer name..."
+          aria-label="Search invoices by customer name"
+          style="max-width: 300px;"
+        />
+        <button type="button" id="clearInvoiceSearchBtn" class="btn-sm">Clear</button>
+      </div>
+
+      <p id="noSearchMatchesMsg" class="subtitle hidden" style="margin-bottom: 12px;">
+        No invoices match that customer name.
+      </p>
+
       <div class="table-responsive">
         <table class="records-table">
           <thead>
@@ -471,6 +474,14 @@
                 {% if inv.email_address %}
                 <button type="button" class="btn-sm btn-email" data-id="{{ inv.id }}">Send Mail</button>
                 {% endif %}
+                <button
+                  type="button"
+                  class="btn-sm btn-delete-invoice"
+                  data-id="{{ inv.id }}"
+                  data-invoice-number="{{ inv.invoice_number }}"
+                >
+                  Remove
+                </button>
               </td>
             </tr>
             {% endfor %}

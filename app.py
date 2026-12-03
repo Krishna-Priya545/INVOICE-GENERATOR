@@ -75,6 +75,7 @@ app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
 def get_db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
@@ -621,7 +622,8 @@ def index():
 
 @app.route("/create-invoice", methods=["POST"])
 def create_invoice():
-    customer_id = request.form.get("customer_id", "").strip()
+    raw_customer_id = request.form.get("customer_id", "").strip()
+    raw_invoice_number = request.form.get("invoice_number", "").strip()
     customer_name = request.form.get("customer_name", "").strip()
     phone_number = request.form.get("phone_number", "").strip()
     email_address = request.form.get("email_address", "").strip()
@@ -634,8 +636,43 @@ def create_invoice():
     remarks = request.form.get("remarks", "").strip()
     send_email_flag = request.form.get("send_email") == "on"
 
+    errors = []
+
+    # 1 & 2. Customer Name: required, non-empty, alphabets (and spaces) only
     if not customer_name:
-        return redirect(url_for("index"))
+        errors.append("Customer name is required.")
+    elif not re.fullmatch(r"[A-Za-z ]+", customer_name):
+        errors.append("Customer name must contain only alphabets and spaces.")
+
+    # 3. Phone Number: required, 10 digits
+    phone_digits = re.sub(r"\D", "", phone_number)
+    if not phone_digits:
+        errors.append("Phone number is required.")
+    elif not re.fullmatch(r"\d{10}", phone_digits):
+        errors.append("Phone number must be 10 digits.")
+    phone_number = phone_digits
+
+    # 4. Email Address: required and valid format
+    if not email_address:
+        errors.append("Customer email address is required.")
+    elif not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email_address):
+        errors.append("Please enter a valid customer email address.")
+
+    # 5. Due Date: must be on or after billing date if provided
+    if due_date and billing_date and due_date < billing_date:
+        errors.append("Due date must be on or after the billing date.")
+
+    # 6. Customer ID & Invoice Number: integers only if provided
+    if raw_customer_id and not re.fullmatch(r"\d+", raw_customer_id):
+        errors.append("Customer ID must contain integers only.")
+    if raw_invoice_number and not re.fullmatch(r"\d+", raw_invoice_number):
+        errors.append("Invoice number must contain integers only.")
+
+    if errors:
+        return jsonify({"ok": False, "errors": errors}), 400
+
+    customer_id = raw_customer_id
+    invoice_number = raw_invoice_number or generate_invoice_number()
 
     tpl_key = request.form.get("template_key", "standard").strip()
     if tpl_key not in TEMPLATES:
@@ -710,7 +747,6 @@ def create_invoice():
     paid_clean = round(max(amount_paid, 0.0), 2)
     balance_due = round(max(grand_total - paid_clean, 0.0), 2)
 
-    invoice_number = request.form.get("invoice_number", "").strip() or generate_invoice_number()
     pdf_filename = f"{secure_filename(invoice_number)}.pdf"
     pdf_path = GENERATED_DIR / pdf_filename
 
@@ -836,6 +872,47 @@ def email_invoice_route(invoice_id):
         if ok:
             conn.execute("UPDATE invoices SET email_sent = 1 WHERE id = ?", (invoice_id,))
     return jsonify({"ok": ok, "message": message})
+
+
+@app.route("/delete-invoice/<int:invoice_id>", methods=["POST"])
+def delete_invoice_route(invoice_id):
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM invoices WHERE id = ?", (invoice_id,)).fetchone()
+        if not row:
+            return jsonify({"ok": False, "message": "Invoice not found."}), 404
+
+        pdf_filename = row["pdf_filename"]
+        conn.execute("DELETE FROM invoice_items WHERE invoice_id = ?", (invoice_id,))
+        conn.execute("DELETE FROM invoices WHERE id = ?", (invoice_id,))
+
+        stats = conn.execute(
+            """
+            SELECT
+                COUNT(*) AS total_count,
+                COALESCE(SUM(grand_total), 0) AS total_billed,
+                COALESCE(SUM(amount_paid), 0) AS total_collected,
+                COALESCE(SUM(balance_due), 0) AS total_pending
+            FROM invoices
+            """
+        ).fetchone()
+
+    if pdf_filename:
+        pdf_path = GENERATED_DIR / pdf_filename
+        if pdf_path.exists():
+            pdf_path.unlink(missing_ok=True)
+
+    return jsonify(
+        {
+            "ok": True,
+            "message": f"Invoice {row['invoice_number']} removed.",
+            "stats": {
+                "total_count": stats["total_count"],
+                "total_billed": float(stats["total_billed"] or 0),
+                "total_collected": float(stats["total_collected"] or 0),
+                "total_pending": float(stats["total_pending"] or 0),
+            },
+        }
+    )
 
 
 init_db()
